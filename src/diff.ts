@@ -1,15 +1,20 @@
 import { DiffResult } from "./types";
 import { diffArrays } from "./diffArrays";
+import { CompareStack, deepEqual, hasOwn, inStack, isWalkableObject } from "./equal";
 
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+function hasChanges(result: DiffResult): boolean {
+  return (
+    Object.keys(result.added).length > 0 ||
+    Object.keys(result.removed).length > 0 ||
+    Object.keys(result.changed).length > 0
+  );
 }
 
-function isArray(value: unknown): value is Array<unknown> {
-  return Array.isArray(value);
+export function diff(objA: Record<string, any>, objB: Record<string, any>): DiffResult {
+  return diffObjects(objA, objB, [[objA, objB]]);
 }
 
-export function diff(objA: Record<string, any>, objB: Record<string, any>): DiffResult | {} {
+function diffObjects(objA: Record<string, any>, objB: Record<string, any>, stack: CompareStack): DiffResult {
   const result: DiffResult = {
     added: {},
     removed: {},
@@ -23,60 +28,37 @@ export function diff(objA: Record<string, any>, objB: Record<string, any>): Diff
     const valA = objA[key];
     const valB = objB[key];
 
-    if (!(key in objA)) {
+    if (!hasOwn(objA, key)) {
       result.added[key] = valB;
-    } else if (!(key in objB)) {
+    } else if (!hasOwn(objB, key)) {
       result.removed[key] = valA;
-    } else if (isObject(valA) && isObject(valB)) {
-      // When comparing objects, we need to handle empty objects specially
-      if (Object.keys(valA).length === 0 && Object.keys(valB).length > 0) {
-        // Empty object to object with keys
-        const nested: DiffResult = {
-          added: { ...valB },
-          removed: {},
-          changed: {},
-          unchanged: {},
-        };
+    } else if (valA === valB || inStack(stack, valA, valB)) {
+      // Same reference, or a pair already being compared higher up (circular reference)
+      result.unchanged[key] = valA;
+    } else if (isWalkableObject(valA) && isWalkableObject(valB)) {
+      const nested = diffObjects(valA, valB, [...stack, [valA, valB]]);
+      if (hasChanges(nested)) {
         result.changed[key] = nested;
       } else {
-        const nested = diff(valA, valB) as DiffResult;
-
-        const hasChanges =
-          Object.keys(nested.added).length > 0 ||
-          Object.keys(nested.removed).length > 0 ||
-          Object.keys(nested.changed).length > 0;
-        if (hasChanges) {
-          result.changed[key] = nested;
-        }
-
-        if (Object.keys(nested).length === 0) {
-          result.unchanged[key] = valA;
-        } else {
-          result.changed[key] = nested;
-        }
+        result.unchanged[key] = valA;
       }
-    } else if (isArray(valA) && isArray(valB)) {
+    } else if (Array.isArray(valA) && Array.isArray(valB)) {
       const arrayResult = diffArrays(valA, valB, { deep: true });
-      const hasChanges =
-        arrayResult.added.length > 0 || arrayResult.removed.length > 0 || arrayResult.changed.length > 0;
-      if (hasChanges) {
+      if (arrayResult.added.length > 0 || arrayResult.removed.length > 0 || arrayResult.changed.length > 0) {
         result.changed[key] = arrayResult;
       } else {
         result.unchanged[key] = valA;
       }
-    } else if (valA !== valB) {
-      result.changed[key] = { from: valA, to: valB };
-    } else {
+    } else if (deepEqual(valA, valB)) {
+      // NaN vs NaN, equal Date/RegExp/Map/Set instances
       result.unchanged[key] = valA;
+    } else {
+      result.changed[key] = { from: valA, to: valB };
     }
   }
 
-  // If there are no changes, additions, or removals, return empty object
-  if (
-    Object.keys(result.added).length === 0 &&
-    Object.keys(result.removed).length === 0 &&
-    Object.keys(result.changed).length === 0
-  ) {
+  // If there are no changes, additions, or removals, return an all-empty result
+  if (!hasChanges(result)) {
     return {
       added: {},
       removed: {},

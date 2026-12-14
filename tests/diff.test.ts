@@ -204,27 +204,12 @@ describe("diff()", () => {
     const b = { arr: [{ x: 1 }, { y: 2 }], obj: { foo: "bar" } };
 
     const result = diff(a, b) as DiffResult;
+    // Nothing differs, so the result is all-empty (same as for flat equal objects)
     expect(result).toEqual({
       added: {},
-      changed: {
-        obj: {
-          added: {},
-          changed: {},
-          removed: {},
-          unchanged: {},
-        },
-      },
+      changed: {},
       removed: {},
-      unchanged: {
-        arr: [
-          {
-            x: 1,
-          },
-          {
-            y: 2,
-          },
-        ],
-      },
+      unchanged: {},
     });
   });
 });

@@ -38,7 +38,7 @@ describe("Edge Cases for data-diff-ts", () => {
     const b = { createdAt: dateB };
 
     const result = smartDiff(a, b, { flatten: true }) as FlatDiff;
-    expect(result).toEqual({});
+    expect(result).toEqual({ createdAt: { from: dateA, to: dateB } });
   });
 
   test("diffing nested empty/non-empty arrays", () => {
